@@ -219,7 +219,7 @@ html.hs-viewer.hs-idle .hs-vw-bar:not(:hover, :focus-within) { opacity: 0; }
   z-index: 90;
 }
 
-#hs-laser {
+.hs-laser-dot {
   position: fixed;
   width: 18px;
   height: 18px;
@@ -343,6 +343,9 @@ html.hs-presenter body { background: #0e0e10; }
   color: #ececf0;
   white-space: pre-line;
 }
+/* Notes written as blocks: the newlines between the tags are not text. */
+#hs-pv .hs-pv-notes:has(> p, > ul, > ol, > hr) { white-space: normal; }
+#hs-pv .hs-pv-notes p { margin: .45em 0; }
 #hs-pv .hs-pv-notes > :first-child { margin-top: 0; }
 #hs-pv .hs-pv-notes > :last-child { margin-bottom: 0; }
 #hs-pv .hs-pv-notes hr { border: 0; border-top: 1px solid #34343a; margin: .8em 0; }
@@ -381,6 +384,8 @@ html.hs-presenter body { background: #0e0e10; }
 #hs-pv .hs-pv-controls .is-prev { border-color: #4a6fae; }
 #hs-pv .hs-pv-controls .is-next { flex-grow: 2; background: #2f6fdc; border-color: #2f6fdc; color: #fff; }
 #hs-pv .hs-pv-controls .is-next:hover:not(:disabled) { background: #3d7ff0; }
+#hs-pv .hs-pv-controls .is-laser.is-on { background: #c22; border-color: #c22; color: #fff; }
+#hs-pv.is-laser .hs-pv-current { cursor: none; box-shadow: 0 0 0 2px #ff2d2d; }
 #hs-pv .hs-pv-end {
   aspect-ratio: 16 / 9;
   display: grid;

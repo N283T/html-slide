@@ -37,6 +37,9 @@
         if (HS.flags.presenter) channel.postMessage({ presenter: true });
       } else if (typeof msg.presenter === 'boolean') {
         presenterOpen = msg.presenter;
+        if (!msg.presenter) showRemoteLaser(null);
+      } else if ('laser' in msg) {
+        if (!HS.flags.presenter) showRemoteLaser(msg.laser);
       } else if (msg.hello) {
         channel.postMessage({ index: HS.state.index, step: HS.state.step });
       } else if (typeof msg.index === 'number') {
@@ -128,7 +131,7 @@
     ['o', '一覧'],
     ['p', '発表者ビューを開く'],
     ['f', 'フルスクリーン'],
-    ['l', 'レーザーポインター'],
+    ['l', 'レーザーポインター（発表者ビューでは CURRENT の上で動かす）'],
     ['b', 'ブラックアウト'],
     ['?', 'このヘルプ'],
     ['右クリック', '操作メニュー']
@@ -162,14 +165,46 @@
     document.body.appendChild(blackout);
   }
 
+  /* The presenter view points at its CURRENT thumbnail; the spot goes
+   * out as a fraction of the slide, so it lands on the same place of
+   * the audience window whatever the two sizes are. */
+  let remoteLaser = null;
+  let remoteAt = null;
+  function placeRemoteLaser() {
+    if (!remoteLaser || !remoteAt) return;
+    const box = HS.deck.getBoundingClientRect();
+    remoteLaser.style.left = box.left + remoteAt.x * box.width + 'px';
+    remoteLaser.style.top = box.top + remoteAt.y * box.height + 'px';
+  }
+  function showRemoteLaser(at) {
+    remoteAt = at && typeof at.x === 'number' && typeof at.y === 'number' ? at : null;
+    if (!remoteAt || !presenting()) {
+      if (remoteLaser) { remoteLaser.remove(); remoteLaser = null; }
+      return;
+    }
+    if (!remoteLaser) {
+      remoteLaser = el('div', 'hs-ui hs-laser-dot');
+      document.body.appendChild(remoteLaser);
+    }
+    placeRemoteLaser();
+  }
+  HS.on('layout', placeRemoteLaser);
+
   let laser = null;
+  /* Set by the presenter view, where `l` aims at the audience window
+   * instead of drawing a dot under the local cursor. */
+  let presenterLaser = null;
   function moveLaser(e) {
     if (laser) {
       laser.style.left = e.clientX + 'px';
       laser.style.top = e.clientY + 'px';
     }
   }
+  function laserOn() {
+    return presenterLaser ? presenterLaser.on : !!laser;
+  }
   function toggleLaser() {
+    if (presenterLaser) { presenterLaser.toggle(); return; }
     if (laser) {
       laser.remove();
       laser = null;
@@ -177,8 +212,7 @@
       removeEventListener('pointermove', moveLaser);
       return;
     }
-    laser = el('div', 'hs-ui');
-    laser.id = 'hs-laser';
+    laser = el('div', 'hs-ui hs-laser-dot');
     laser.style.left = '-99px';
     document.body.appendChild(laser);
     root.classList.add('hs-laser');
@@ -348,6 +382,62 @@
     const btnPrev = button('← 前へ', 'is-prev', function () { HS.prev(); });
     const btnNext = button('次へ →', 'is-next', function () { HS.next(); });
 
+    /* Laser: while on, the pointer over the CURRENT thumbnail is the
+     * dot in the audience window. */
+    let currentThumb = null;
+    let pointing = false;
+    let pending = null;
+    const dot = el('div', 'hs-laser-dot');
+    const btnLaser = button('レーザー', 'is-laser', toggleLaser);
+    btnLaser.title = 'レーザーポインター (L)  CURRENT の上で動かす';
+    controls.insertBefore(btnLaser, btnPrev);
+
+    function sendLaser(at) {
+      if (channel) channel.postMessage({ laser: at });
+    }
+    function stopPointing() {
+      pending = null;
+      dot.remove();
+      if (pointing) sendLaser(null);
+      pointing = false;
+    }
+    function point(e) {
+      if (!presenterLaser.on || !currentThumb || !currentThumb.contains(e.target)) {
+        stopPointing();
+        return;
+      }
+      const box = currentThumb.getBoundingClientRect();
+      const at = {
+        x: (e.clientX - box.left) / box.width,
+        y: (e.clientY - box.top) / box.height
+      };
+      dot.style.left = e.clientX + 'px';
+      dot.style.top = e.clientY + 'px';
+      if (!dot.isConnected) view.appendChild(dot);
+      pointing = true;
+      /* One message a frame is as much as the other window can draw. */
+      if (!pending) {
+        requestAnimationFrame(function () {
+          if (pending) sendLaser(pending);
+          pending = null;
+        });
+      }
+      pending = at;
+    }
+    presenterLaser = {
+      on: false,
+      toggle: function () {
+        presenterLaser.on = !presenterLaser.on;
+        view.classList.toggle('is-laser', presenterLaser.on);
+        btnLaser.classList.toggle('is-on', presenterLaser.on);
+        if (!presenterLaser.on) stopPointing();
+      }
+    };
+    side.addEventListener('pointermove', point);
+    side.addEventListener('pointerdown', point);
+    side.addEventListener('pointerleave', stopPointing);
+    addEventListener('pagehide', stopPointing);
+
     view.append(bar, notesPane, splitter, side, controls);
     document.body.appendChild(view);
     setNotesSize(prefs.notes);
@@ -388,9 +478,11 @@
         document.createTextNode(' / ' + list.length));
       if (!e || e.slideChanged) notes.scrollTop = 0;
       notes.innerHTML = HS.notesOf(current);
+      currentThumb = HS.thumb(current, { all: false });
+      currentThumb.classList.add('hs-pv-current');
       side.replaceChildren(
         el('div', 'hs-pv-label', 'CURRENT'),
-        HS.thumb(current, { all: false }),
+        currentThumb,
         el('div', 'hs-pv-label', 'NEXT'),
         next ? HS.thumb(next) : el('div', 'hs-pv-end', '最後のスライド')
       );
@@ -448,7 +540,7 @@
       case 'Escape':
         if (help) toggleHelp();
         else if (blackout) toggleBlackout();
-        else if (laser) toggleLaser();
+        else if (laserOn()) toggleLaser();
         else handled = false;
         break;
       default: handled = false;
@@ -488,7 +580,7 @@
       null,
       audience && ['発表者ビュー', 'P', openPresenter],
       [document.fullscreenElement ? 'フルスクリーンを終了' : 'フルスクリーン', 'F', toggleFullscreen],
-      audience && ['レーザーポインター', 'L', toggleLaser, !!laser],
+      ['レーザーポインター', 'L', toggleLaser, laserOn()],
       audience && ['ブラックアウト', 'B', toggleBlackout, !!blackout],
       null,
       ['ショートカット一覧', '?', toggleHelp],
@@ -550,6 +642,7 @@
       if (help) toggleHelp();
       if (blackout) toggleBlackout();
       if (laser) toggleLaser();
+      showRemoteLaser(null);
     }
   });
 
