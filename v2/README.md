@@ -139,7 +139,8 @@ overview, `p` presenter window (notes in the main area, current and
 next slides in a side column, timer, and first / last / overview /
 previous / next buttons — synced; `A−`/`A＋` or `-`/`+` resize the
 notes and the splitter resizes the side column, both remembered), `f`
-fullscreen, `l` laser, `b` blackout, `?` help. Right-click opens a menu
+fullscreen, `l` laser (in the presenter window, `l` then move over the
+current slide to point in the audience window), `b` blackout, `?` help. Right-click opens a menu
 of the same actions with their keys, for when one slips your mind. Clicking the outer edges
 of the screen and swiping also navigate.
 
